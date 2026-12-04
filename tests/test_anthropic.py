@@ -1609,14 +1609,32 @@ def test_mcp_multiple_servers_beta_appended_once():
         model,
         options=model.Options(),
         tools=[
-            AnthropicMCP(url="https://mcp.one.com/mcp", name="one"),
-            AnthropicMCP(url="https://mcp.two.com/mcp", name="two"),
+            AnthropicMCP(url="https://mcp.example.com/calendar", name="one"),
+            AnthropicMCP(url="https://mcp.example.com/tasks", name="two"),
         ],
     )
     kwargs = model.build_kwargs(prompt, None)
     assert kwargs["betas"].count("mcp-client-2025-11-20") == 1
     assert [server["name"] for server in kwargs["mcp_servers"]] == ["one", "two"]
     assert [tool["mcp_server_name"] for tool in kwargs["tools"]] == ["one", "two"]
+
+
+@pytest.mark.parametrize("name", [None, "shared"])
+def test_mcp_duplicate_server_names(name):
+    from llm_anthropic import AnthropicMCP
+
+    model = llm.get_model("claude-sonnet-4.6")
+    prompt = llm.Prompt(
+        "Use both servers",
+        model,
+        options=model.Options(),
+        tools=[
+            AnthropicMCP(url="https://mcp.example.com/calendar", name=name),
+            AnthropicMCP(url="https://mcp.example.com/tasks", name=name),
+        ],
+    )
+    with pytest.raises(ValueError, match="distinct name"):
+        model.build_kwargs(prompt, None)
 
 
 def test_mcp_validation_errors():

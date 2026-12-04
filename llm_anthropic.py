@@ -1156,8 +1156,12 @@ class AnthropicMCP(llm.ServerSideTool):
         if self.authorization_token is not None:
             server["authorization_token"] = self.authorization_token
         servers = kwargs.setdefault("mcp_servers", [])
-        if not any(existing.get("name") == self.server_name for existing in servers):
-            servers.append(server)
+        if any(existing["name"] == self.server_name for existing in servers):
+            raise ValueError(
+                f"Duplicate MCP server name {self.server_name!r}. "
+                "Give each AnthropicMCP instance a distinct name using name=."
+            )
+        servers.append(server)
         betas = kwargs.setdefault("betas", [])
         if MCP_BETA not in betas:
             betas.append(MCP_BETA)
