@@ -164,7 +164,7 @@ llm -m claude-sonnet-5.5 \
 Available arguments:
 
 - `url`: the HTTPS URL of the remote MCP server (required)
-- `name`: an identifier for the server - defaults to the URL's hostname
+- `name`: an identifier for the server - defaults to the URL's hostname. Set distinct names when using multiple endpoints on the same host.
 - `authorization_token`: OAuth bearer token, for servers that require authentication
 - `allowed_tools`: optional list of tool names - if provided, only those tools are enabled
 
