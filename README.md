@@ -88,6 +88,21 @@ The list is cached in `anthropic_models.json` in your LLM user directory. Run th
 
 Models without built-in settings are otherwise treated like the most recent Claude models, so they think by default using adaptive thinking. If the models API has not reported a model's output limit, `max_tokens` defaults to 64,000.
 
+## Use a compatible gateway from the CLI
+
+Set `ANTHROPIC_BASE_URL` to the gateway's API root and use the gateway's key. The SDK appends paths such as `/v1/models` and `/v1/messages` to that URL. Set `LLM_USER_PATH` to a separate directory to keep the gateway's model cache and conversation logs separate.
+
+```bash
+export ANTHROPIC_BASE_URL=https://gateway.example.com/anthropic
+export ANTHROPIC_API_KEY='your-gateway-key'
+export LLM_USER_PATH="$HOME/.llm-gateway"
+llm anthropic refresh
+llm models
+llm -m anthropic/gateway-model 'Say hello.'
+```
+
+Replace `anthropic/gateway-model` with the model ID shown by `llm models`. Model discovery requires a compatible `/v1/models` endpoint. If the gateway does not provide one and the model is not already registered, pass the gateway's model name and URL directly to `ClaudeMessages` as shown [below](#usage-from-python).
+
 ## Web search
 
 Newer models support Anthropic's [web search tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool) for real-time information, using the `-T WebSearch` server-side tool:
