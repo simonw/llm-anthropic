@@ -2862,3 +2862,58 @@ def test_anthropic_count_command_unknown_model(tmp_path, monkeypatch):
     )
     assert result.exit_code == 1
     assert result.output == "Error: 'Unknown model: claude-opus-3'\n"
+
+
+def _schema_failure_stream():
+    from types import SimpleNamespace as ns
+
+    text = '{"name": "Cle'
+    chunks = [
+        ns(
+            type="content_block_start",
+            index=0,
+            content_block=ns(type="text", text=""),
+        ),
+        ns(
+            type="content_block_delta",
+            index=0,
+            delta=ns(type="text_delta", text=text),
+        ),
+        ns(type="content_block_stop", index=0),
+    ]
+    final_message = {
+        "content": [{"type": "text", "text": text}],
+        "stop_reason": "schema_enforcement_failed",
+        "usage": {"input_tokens": 5, "output_tokens": 10},
+    }
+    return chunks, final_message
+
+
+@pytest.mark.parametrize("model_id", ("claude-opus-5.6", "claude-sonnet-5.6"))
+@pytest.mark.parametrize("stream", (True, False))
+def test_schema_enforcement_failed_raises(monkeypatch, model_id, stream):
+    _patch_fake_stream(monkeypatch, *_schema_failure_stream())
+    response = llm.get_model(model_id).prompt(
+        "Invent a dog", schema=Dog, stream=stream, key="sk-test"
+    )
+    with pytest.raises(llm_anthropic.ClaudeSchemaError) as excinfo:
+        response.text()
+    assert isinstance(excinfo.value, llm.ModelError)
+    assert str(excinfo.value) == "Claude failed to produce output matching the schema"
+    # Response JSON and usage were still recorded before the raise
+    assert response.response_json["stop_reason"] == "schema_enforcement_failed"
+    assert response.input_tokens == 5
+    assert response.output_tokens == 10
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stream", (True, False))
+async def test_async_schema_enforcement_failed_raises(monkeypatch, stream):
+    _patch_fake_stream(monkeypatch, *_schema_failure_stream(), asynchronous=True)
+    response = llm.get_async_model("claude-opus-5.6").prompt(
+        "Invent a dog", schema=Dog, stream=stream, key="sk-test"
+    )
+    with pytest.raises(llm_anthropic.ClaudeSchemaError):
+        await response.text()
+    assert response.response_json["stop_reason"] == "schema_enforcement_failed"
+    assert response.output_tokens == 10

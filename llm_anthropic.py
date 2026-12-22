@@ -92,6 +92,18 @@ class ClaudeRefusal(llm.ModelError):
         super().__init__(message)
 
 
+class ClaudeSchemaError(llm.ModelError):
+    """Raised when the API returns stop_reason "schema_enforcement_failed".
+
+    Claude 5.6 models can stop without producing output that matches the
+    requested schema. The API reports this with an HTTP 200, and any output
+    in the response is missing or unfinished so should be discarded.
+    """
+
+    def __init__(self):
+        super().__init__("Claude failed to produce output matching the schema")
+
+
 class ThinkingEffort(str, enum.Enum):
     LOW = "low"
     MEDIUM = "medium"
@@ -828,8 +840,16 @@ def register_builtin_models(register):
         ),
         aliases=("claude-fable-5.1",),
     )
-    # claude-opus-5.5, claude-sonnet-5.5, claude-fable-5.2, claude-mythos-5.2
-    for model_id in ("opus-5.5", "sonnet-5.5", "fable-5.2", "mythos-5.2"):
+    # claude-opus-5.5, claude-sonnet-5.5, claude-fable-5.2, claude-mythos-5.2,
+    # claude-opus-5.6, claude-sonnet-5.6
+    for model_id in (
+        "opus-5.5",
+        "sonnet-5.5",
+        "fable-5.2",
+        "mythos-5.2",
+        "opus-5.6",
+        "sonnet-5.6",
+    ):
         model_id_underscore = model_id.replace(".", "-")
         register(
             ClaudeMessages(f"claude-{model_id_underscore}", **LATEST_MODEL_DEFAULTS),
@@ -1821,18 +1841,23 @@ class _Shared:
             details = details or None
         response.set_usage(input=input_tokens, output=output_tokens, details=details)
 
-    def raise_if_refused(self, response):
-        """Raise ClaudeRefusal if the response stopped with a refusal.
+    def raise_for_stop_reason(self, response):
+        """Raise an exception if the stop reason means the request failed.
 
         The API signals a safety classifier block with a normal HTTP 200,
         ``stop_reason: "refusal"`` and an empty content array - or partial
-        content if the classifier fired mid-stream. Called after the
+        content if the classifier fired mid-stream. Output that could not be
+        made to match a schema is also an HTTP 200, with
+        ``stop_reason: "schema_enforcement_failed"``. Called after the
         response JSON and usage have been recorded so they are available
         on the response object even though the exception propagates.
         """
         message = response.response_json or {}
-        if message.get("stop_reason") == "refusal":
+        stop_reason = message.get("stop_reason")
+        if stop_reason == "refusal":
             raise ClaudeRefusal(message.get("stop_details"))
+        if stop_reason == "schema_enforcement_failed":
+            raise ClaudeSchemaError()
 
     def add_tool_usage(self, response, last_message) -> bool:
         tool_uses = [
@@ -1998,7 +2023,7 @@ class ClaudeMessages(_Shared, llm.KeyModel):
                 # Avoid "can have dragons.Now that I " bug
                 yield StreamEvent(type="text", chunk=" ")
         self.set_usage(response)
-        self.raise_if_refused(response)
+        self.raise_for_stop_reason(response)
 
 
 class AsyncClaudeMessages(_Shared, llm.AsyncKeyModel):
@@ -2144,4 +2169,4 @@ class AsyncClaudeMessages(_Shared, llm.AsyncKeyModel):
                 # Avoid "can have dragons.Now that I " bug
                 yield StreamEvent(type="text", chunk=" ")
         self.set_usage(response)
-        self.raise_if_refused(response)
+        self.raise_for_stop_reason(response)
