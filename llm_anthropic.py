@@ -1854,6 +1854,14 @@ class _Shared:
         """
         message = response.response_json or {}
         stop_reason = message.get("stop_reason")
+        if stop_reason == "max_tokens":
+            # The SDK can return a partially parsed input dict for a truncated
+            # tool call. Missing arguments could silently take their defaults.
+            content = message.get("content") or []
+            if content and content[-1]["type"] == "tool_use":
+                raise llm.ModelError(
+                    "Claude stopped during a tool call. Retry with a higher max_tokens."
+                )
         if stop_reason == "refusal":
             raise ClaudeRefusal(message.get("stop_details"))
         if stop_reason == "schema_enforcement_failed":
@@ -2018,12 +2026,12 @@ class ClaudeMessages(_Shared, llm.KeyModel):
             )
             self._apply_container(last_message, container)
             response.response_json = last_message
+            self.set_usage(response)
+            self.raise_for_stop_reason(response)
 
             if self.add_tool_usage(response, last_message):
                 # Avoid "can have dragons.Now that I " bug
                 yield StreamEvent(type="text", chunk=" ")
-        self.set_usage(response)
-        self.raise_for_stop_reason(response)
 
 
 class AsyncClaudeMessages(_Shared, llm.AsyncKeyModel):
@@ -2164,9 +2172,9 @@ class AsyncClaudeMessages(_Shared, llm.AsyncKeyModel):
             )
             self._apply_container(last_message, container)
             response.response_json = last_message
+            self.set_usage(response)
+            self.raise_for_stop_reason(response)
 
             if self.add_tool_usage(response, last_message):
                 # Avoid "can have dragons.Now that I " bug
                 yield StreamEvent(type="text", chunk=" ")
-        self.set_usage(response)
-        self.raise_for_stop_reason(response)

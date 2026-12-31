@@ -2917,3 +2917,57 @@ async def test_async_schema_enforcement_failed_raises(monkeypatch, stream):
         await response.text()
     assert response.response_json["stop_reason"] == "schema_enforcement_failed"
     assert response.output_tokens == 10
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asynchronous", (False, True))
+@pytest.mark.parametrize("stop_reason", ("max_tokens", "tool_use"))
+async def test_tool_execution_checks_stop_reason(
+    monkeypatch, asynchronous, stop_reason
+):
+    calls = []
+
+    def book(city: str, date: str = "today"):
+        calls.append((city, date))
+
+    # The SDK can parse a prefix of the streamed JSON, for example
+    # {"city":"Paris","date":"2027-  becomes {"city": "Paris"}.
+    message = {
+        "content": [
+            {
+                "type": "tool_use",
+                "id": "tool_1",
+                "name": "book",
+                "input": {"city": "Paris"},
+            }
+        ],
+        "stop_reason": stop_reason,
+        "usage": {"input_tokens": 11, "output_tokens": 16},
+    }
+    _patch_fake_stream(monkeypatch, [], message, asynchronous=asynchronous)
+    model = (llm.get_async_model if asynchronous else llm.get_model)("claude-opus-5.6")
+    response = model.prompt("Book a trip", tools=[book], key="sk-test")
+
+    async def execute():
+        if asynchronous:
+            await response.execute_tool_calls()
+        else:
+            response.execute_tool_calls()
+
+    if stop_reason == "max_tokens":
+        with pytest.raises(llm.ModelError, match="max_tokens"):
+            await execute()
+        assert calls == []
+    else:
+        await execute()
+        assert calls == [("Paris", "today")]
+    assert response.response_json["stop_reason"] == stop_reason
+    assert response.output_tokens == 16
+
+
+def test_max_tokens_preserves_partial_text(monkeypatch):
+    chunks, message = _schema_failure_stream()
+    message["stop_reason"] = "max_tokens"
+    _patch_fake_stream(monkeypatch, chunks, message)
+    response = llm.get_model("claude-opus-5.6").prompt("Invent a dog", key="sk-test")
+    assert response.text() == message["content"][0]["text"]
